@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Выручка по городам и штатам — Топ 10</title>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  :root{
+    --bg:#f4f6fb;
+    --card:#ffffff;
+    --muted:#6b7280;
+    --accent:#0b63d6;
+    --border:#e6e9ef;
+  }
+  body{
+    margin:0;
+    padding:28px;
+    background:var(--bg);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    color:#0f1724;
+  }
+  .wrap{ max-width:1200px; margin:0 auto; }
+
+  header.app {
+    display:flex; justify-content:space-between;
+    align-items:flex-start; gap:16px; margin-bottom:14px;
+  }
+  header h1 { margin:0 0 6px 0; font-size:20px; }
+  header p { margin:0; color:var(--muted); font-size:13px; }
+  .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .btn {
+    padding:8px 12px; border-radius:8px;
+    border:1px solid var(--border); background:#fff;
+    cursor:pointer; font-size:14px;
+  }
+  .btn.primary { background:var(--accent); color:#fff; border-color:transparent; }
+  .file-label {
+    display:inline-flex; align-items:center; gap:8px;
+    padding:8px 12px; border-radius:8px;
+    border:1px solid var(--border); background:#fff; cursor:pointer; font-size:14px;
+  }
+  input[type=file]{ display:none; }
+  select { padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:#fff; font-size:14px; }
+
+  .card { background:#fff; border-radius:8px; border:1px solid var(--border); padding:14px; margin-bottom:20px; }
+  .card-header { display:flex; justify-content:space-between; margin-bottom:12px; }
+  .card-header h2 { margin:0; font-size:16px; }
+  .card-header .note { color:var(--muted); font-size:13px; }
+
+  /* Таблица */
+  table.grid {
+    width:100%; border-collapse:separate; border-spacing:0; font-size:14px;
+  }
+  table.grid th, table.grid td {
+    padding:10px 12px; border-bottom:1px solid var(--border); border-right:1px solid var(--border);
+  }
+  table.grid th {
+    font-weight:700;
+    background: linear-gradient(180deg, #cce5ff 0%, #e6f2ff 100%);
+    border-top:1px solid var(--border);
+    color:#0b1722; text-align:center;
+  }
+  table.grid tr:last-child td { border-bottom:1px solid var(--border); }
+  table.grid td:last-child, table.grid th:last-child { border-right:0; }
+  table.grid td.state { text-align:left; padding-left:16px; font-weight:600; }
+  table.grid td.center { text-align:center; }
+  table.grid td.right { text-align:right; font-variant-numeric:tabular-nums; padding-right:16px; }
+
+  .summary {
+    display:flex; gap:18px; margin-top:12px; color:var(--muted); font-size:14px;
+  }
+  .summary strong{ color:#0f1724; }
+
+  /* Диаграммы */
+  .charts-container {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-top: 30px;
+  }
+  .chart-card {
+    background: var(--card);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    padding: 16px;
+  }
+  .chart-title {
+    margin: 0 0 12px 0;
+    font-size: 16px;
+    color: #0f1724;
+  }
+  .chart-wrapper {
+    position: relative;
+    height: 320px;
+  }
+  
+  /* Сравнение городов */
+  .city-comparison {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  .city-comparison select {
+    flex: 1;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="app">
+      <div>
+        <h1>Выручка по городам и штатам (топ 10)</h1>
+        <p>Загрузите CSV, выберите год и города для сравнения.</p>
+      </div>
+      <div class="controls">
+        <label class="file-label"><span id="fileName">Загрузить CSV</span>
+          <input id="csvFile" type="file" accept=".csv,text/csv" />
+        </label>
+        <select id="yearSelect"><option>—</option></select>
+        <button id="showBtn" class="btn primary">Показать</button>
+        <button id="resetBtn" class="btn">Сброс</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 id="cardTitle">Выручка по городам</h2>
+        <div class="note" id="cardNote">Топ 10 — по убыванию выручки</div>
+      </div>
+      <div id="tableWrap"><div style="color:#6b7280">Нет данных. Загрузите CSV и выберите год.</div></div>
+      <div id="summary" class="summary" style="display:none;">
+        <div id="totalRev"></div>
+        <div id="topRev"></div>
+        <div id="shareRev"></div>
+      </div>
+    </div>
+
+    <!-- Диаграммы -->
+    <div class="charts-container">
+      <div class="chart-card">
+        <h3 class="chart-title" id="pieChartTitle">Доля выручки по городам</h3>
+        <div class="chart-wrapper">
+          <canvas id="pieChart"></canvas>
+        </div>
+      </div>
+      
+      <div class="chart-card">
+        <h3 class="chart-title" id="barChartTitle">Сравнение выручки по годам</h3>
+        <div class="city-comparison">
+          <select id="citySelect1">
+            <option value="">— Выберите город 1 —</option>
+          </select>
+          <select id="citySelect2">
+            <option value="">— Выберите город 2 —</option>
+          </select>
+          <button id="compareBtn" class="btn primary">Сравнить</button>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="barChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+// Плагин для отображения подписей на диаграммах
+Chart.register({
+  id: 'datalabels',
+  afterDatasetsDraw(chart, args, options) {
+    const { ctx, data, chartArea: { top, bottom, left, right, width, height } } = chart;
+    
+    if (chart.config.type === 'pie' || chart.config.type === 'doughnut') {
+      chart.data.datasets.forEach((dataset, i) => {
+        chart.getDatasetMeta(i).data.forEach((datapoint, index) => {
+          const { x, y } = datapoint.tooltipPosition();
+          
+          // Получаем значение и процент
+          const value = dataset.data[index];
+          const total = dataset.data.reduce((a, b) => a + b, 0);
+          const percentage = Math.round((value / total) * 100);
+          
+          // Настраиваем отображение текста
+          ctx.save();
+          ctx.font = 'bold 12px Arial';
+          ctx.fillStyle = '#fff';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          
+          // Отображаем процент
+          ctx.fillText(`${percentage}%`, x, y);
+          
+          ctx.restore();
+        });
+      });
+    }
+    
+    if (chart.config.type === 'bar') {
+      chart.data.datasets.forEach((dataset, datasetIndex) => {
+        const meta = chart.getDatasetMeta(datasetIndex);
+        
+        meta.data.forEach((bar, index) => {
+          const value = dataset.data[index];
+          if (value > 0) {
+            const x = bar.x;
+            const y = bar.y;
+            
+            ctx.save();
+            ctx.font = 'bold 11px Arial';
+            ctx.fillStyle = '#333';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            
+            // Форматируем число
+            const formattedValue = value >= 1000 ? 
+              `$${(value/1000).toFixed(0)}K` : 
+              `$${Math.round(value)}`;
+            
+            // Позиционируем текст над столбцом
+            ctx.fillText(formattedValue, x, y - 5);
+            ctx.restore();
+          }
+        });
+      });
+    }
+  }
+});
+
+function smartParseFloat(v){ 
+  if(v==null)return NaN; 
+  let s=String(v).trim().replace(/,/g,'.').replace(/\s/g,''); 
+  return parseFloat(s); 
+}
+function fmtMoney(n){return n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});}
+
+let raw=[];
+let pieChart = null;
+let barChart = null;
+
+const yearSelect=document.getElementById('yearSelect'),
+      tableWrap=document.getElementById('tableWrap'),
+      cardTitle=document.getElementById('cardTitle'),
+      summary=document.getElementById('summary'),
+      totalRevEl=document.getElementById('totalRev'),
+      topRevEl=document.getElementById('topRev'),
+      shareRevEl=document.getElementById('shareRev'),
+      pieChartTitle = document.getElementById('pieChartTitle'),
+      barChartTitle = document.getElementById('barChartTitle'),
+      citySelect1 = document.getElementById('citySelect1'),
+      citySelect2 = document.getElementById('citySelect2');
+
+// Определение полей CSV
+function detectFields(sample) {
+  const keys = Object.keys(sample).map(k => k.toLowerCase());
+  return {
+    stateField: Object.keys(sample).find(k => 
+      k.toLowerCase().includes('state') || k.toLowerCase().includes('region')
+    ) || 'State',
+    cityField: Object.keys(sample).find(k => 
+      k.toLowerCase().includes('city') || k.toLowerCase().includes('town')
+    ) || 'City',
+    revenueField: Object.keys(sample).find(k => 
+      k.toLowerCase().includes('sales') || k.toLowerCase().includes('revenue') || 
+      k.toLowerCase().includes('amount') || k.toLowerCase().includes('total')
+    ) || 'Sales',
+    dateField: Object.keys(sample).find(k => 
+      k.toLowerCase().includes('date') || k.toLowerCase() === 'year'
+    ) || 'Order Date'
+  };
+}
+
+// Загрузка CSV
+document.getElementById('csvFile').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return;
+  document.getElementById('fileName').textContent=f.name;
+  Papa.parse(f,{
+    header:true,
+    skipEmptyLines:true,
+    complete:r=>{
+      raw=r.data;
+      const years=[...new Set(raw.map(row=>{
+        let y=null;
+        if(row['Year']) y=+row['Year'];
+        else if(row['Order Date']||row['OrderDate']){
+          const d=new Date(row['Order Date']||row['OrderDate']);
+          if(!isNaN(d)) y=d.getFullYear();
+        }
+        if(!y){
+          const m=String(Object.values(row)).match(/(19|20)\d{2}/);
+          if(m) y=+m[0];
+        }
+        return y;
+      }))].filter(Boolean).sort((a,b)=>b-a);
+      
+      yearSelect.innerHTML=years.length?years.map(y=>`<option value="${y}">${y}</option>`).join(""):'<option>—</option>';
+      
+      // Заполняем список городов для сравнения
+      updateCitySelects();
+    }
+  });
+});
+
+// Обновление списка городов
+function updateCitySelects() {
+  if (raw.length === 0) return;
+  
+  const { cityField, stateField } = detectFields(raw[0]);
+  const cities = new Set();
+  
+  raw.forEach(row => {
+    const city = row[cityField];
+    const state = row[stateField];
+    if (city && state) {
+      cities.add(`${city}, ${state}`);
+    }
+  });
+  
+  const options = Array.from(cities).sort().map(city => 
+    `<option value="${city}">${city}</option>`
+  );
+  
+  citySelect1.innerHTML = '<option value="">— Выберите город 1 —</option>' + options.join('');
+  citySelect2.innerHTML = '<option value="">— Выберите город 2 —</option>' + options.join('');
+}
+
+// Показать данные
+document.getElementById('showBtn').addEventListener('click',()=>{
+  const year=+yearSelect.value; if(!year)return;
+  
+  const { stateField, cityField, revenueField, dateField } = detectFields(raw[0]||{});
+  
+  const stats={}, total={rev:0};
+  raw.forEach(r=>{
+    let y=null;
+    if(r['Year']) y=+r['Year'];
+    else if(r[dateField]){ const d=new Date(r[dateField]); if(!isNaN(d)) y=d.getFullYear(); }
+    if(y!==year)return;
+    
+    const city=r[cityField]||'';
+    const state=r[stateField]||'';
+    const location = city && state ? `${city}, ${state}` : city || state || '—';
+    const rev=smartParseFloat(r[revenueField]);
+    if(isNaN(rev))return;
+    
+    if(!stats[location]) stats[location]={city, state, orders:0, rev:0};
+    stats[location].orders++; 
+    stats[location].rev+=rev;
+    total.rev+=rev;
+  });
+
+  const arr=Object.entries(stats).map(([location, v])=>({location, ...v})).sort((a,b)=>b.rev-a.rev);
+  const top10 = arr.slice(0, 10);
+  cardTitle.textContent=`Выручка по городам за ${year} год (топ 10)`;
+
+  if(!arr.length){
+    tableWrap.innerHTML=`<div style="color:#6b7280">Нет данных за ${year} год.</div>`;
+    summary.style.display='none';
+    if (pieChart) {
+      pieChart.destroy();
+      pieChart = null;
+    }
+    return;
+  }
+
+  // Таблица
+  let html=`<table class="grid"><thead><tr>
+              <th>№</th><th>Город</th><th>Штат</th><th>Заказы</th><th>Выручка ($)</th><th>Доля (%)</th>
+            </tr></thead><tbody>`;
+  top10.forEach((r,i)=>{
+    const share = ((r.rev / total.rev) * 100).toFixed(2);
+    const [city, state] = r.location.split(', ').map(s => s.trim());
+    html+=`<tr>
+      <td class="center">${i+1}</td>
+      <td class="state">${city || ''}</td>
+      <td class="state">${state || ''}</td>
+      <td class="center">${r.orders}</td>
+      <td class="right">$${fmtMoney(r.rev)}</td>
+      <td class="center">${share}%</td>
+    </tr>`;
+  });
+  html+='</tbody></table>';
+  tableWrap.innerHTML=html;
+
+  // Статистика
+  const topRev=top10.reduce((s,r)=>s+r.rev,0),
+        share=(topRev/total.rev*100).toFixed(2);
+  totalRevEl.innerHTML=`<strong>Общая выручка за ${year} год:</strong> $${fmtMoney(total.rev)}`;
+  topRevEl.innerHTML=`<strong>Выручка топ-10:</strong> $${fmtMoney(topRev)}`;
+  shareRevEl.innerHTML=`<strong>Доля топ-10:</strong> ${share}%`;
+  summary.style.display='flex';
+
+  // Круговая диаграмма
+  createPieChart(top10, total.rev, year);
+  
+  // Обновляем заголовки
+  pieChartTitle.textContent = `Доля выручки по городам за ${year} год`;
+});
+
+// Создание круговой диаграммы
+function createPieChart(top10, totalRevenue, year) {
+  const ctx = document.getElementById('pieChart').getContext('2d');
+  
+  if (pieChart) {
+    pieChart.destroy();
+  }
+  
+  // Подготовка данных
+  const labels = top10.map(item => item.location);
+  const data = top10.map(item => item.rev);
+  
+  // Добавляем "Остальные"
+  const otherRevenue = totalRevenue - data.reduce((a, b) => a + b, 0);
+  if (otherRevenue > 0) {
+    labels.push('Остальные');
+    data.push(otherRevenue);
+  }
+  
+  // Цвета
+  const colors = [
+    '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF',
+    '#FF9F40', '#FF6384', '#C9CBCF', '#4BC0C0', '#FFCE56',
+    '#E7E9ED'
+  ];
+  
+  pieChart = new Chart(ctx, {
+    type: 'pie',
+    data: {
+      labels: labels,
+      datasets: [{
+        data: data,
+        backgroundColor: colors.slice(0, data.length),
+        borderWidth: 1,
+        borderColor: '#fff'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: {
+            padding: 20,
+            usePointStyle: true,
+            font: {
+              size: 11
+            }
+          }
+        },
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              const value = context.raw;
+              const total = context.dataset.data.reduce((a, b) => a + b, 0);
+              const percentage = ((value / total) * 100).toFixed(1);
+              return `${context.label}: $${fmtMoney(value)} (${percentage}%)`;
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
+// Создание столбчатой диаграммы
+function createBarChart(city1Data, city2Data, years, city1Name, city2Name) {
+  const ctx = document.getElementById('barChart').getContext('2d');
+  
+  if (barChart) {
+    barChart.destroy();
+  }
+  
+  barChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: years,
+      datasets: [
+        {
+          label: city1Name,
+          data: city1Data,
+          backgroundColor: 'rgba(54, 162, 235, 0.7)',
+          borderColor: 'rgba(54, 162, 235, 1)',
+          borderWidth: 1
+        },
+        {
+          label: city2Name,
+          data: city2Data,
+          backgroundColor: 'rgba(255, 99, 132, 0.7)',
+          borderColor: 'rgba(255, 99, 132, 1)',
+          borderWidth: 1
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: {
+            display: true,
+            text: 'Выручка ($)'
+          },
+          ticks: {
+            callback: function(value) {
+              return '$' + fmtMoney(value);
+            }
+          }
+        },
+        x: {
+          title: {
+            display: true,
+            text: 'Год'
+          }
+        }
+      },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: function(context) {
+              return `${context.dataset.label}: $${fmtMoney(context.raw)}`;
+            }
+          }
+        }
+      }
+    }
+  });
+  
+  barChartTitle.textContent = `Сравнение выручки: ${city1Name} vs ${city2Name}`;
+}
+
+// Сравнение городов
+document.getElementById('compareBtn').addEventListener('click',()=>{
+  const city1 = citySelect1.value;
+  const city2 = citySelect2.value;
+  
+  if (!city1 || !city2) {
+    alert('Пожалуйста, выберите оба города для сравнения');
+    return;
+  }
+  
+  if (city1 === city2) {
+    alert('Пожалуйста, выберите разные города для сравнения');
+    return;
+  }
+  
+  const [city1Name, city1State] = city1.split(', ');
+  const [city2Name, city2State] = city2.split(', ');
+  
+  const { stateField, cityField, revenueField, dateField } = detectFields(raw[0]||{});
+  
+  // Собираем годы
+  const years = [...new Set(raw.map(row=>{
+    let y=null;
+    if(row['Year']) y=+row['Year'];
+    else if(row[dateField]){ 
+      const d=new Date(row[dateField]); 
+      if(!isNaN(d)) y=d.getFullYear(); 
+    }
+    return y;
+  }))].filter(Boolean).sort((a,b)=>a-b);
+  
+  // Собираем данные по годам
+  const city1Data = new Array(years.length).fill(0);
+  const city2Data = new Array(years.length).fill(0);
+  
+  raw.forEach(r=>{
+    let y=null;
+    if(r['Year']) y=+row['Year'];
+    else if(r[dateField]){ 
+      const d=new Date(r[dateField]); 
+      if(!isNaN(d)) y=d.getFullYear(); 
+    }
+    
+    if (!y) return;
+    
+    const yearIndex = years.indexOf(y);
+    if (yearIndex === -1) return;
+    
+    const city = r[cityField] || '';
+    const state = r[stateField] || '';
+    const rev = smartParseFloat(r[revenueField]);
+    
+    if (isNaN(rev)) return;
+    
+    if (city === city1Name && state === city1State) {
+      city1Data[yearIndex] += rev;
+    }
+    
+    if (city === city2Name && state === city2State) {
+      city2Data[yearIndex] += rev;
+    }
+  });
+  
+  createBarChart(city1Data, city2Data, years, city1, city2);
+});
+
+// Сброс
+document.getElementById('resetBtn').addEventListener('click',()=>{
+  raw=[]; 
+  yearSelect.innerHTML='<option>—</option>';
+  citySelect1.innerHTML='<option value="">— Выберите город 1 —</option>';
+  citySelect2.innerHTML='<option value="">— Выберите город 2 —</option>';
+  tableWrap.innerHTML='<div style="color:#6b7280">Нет данных. Загрузите CSV и выберите год.</div>';
+  summary.style.display='none';
+  cardTitle.textContent='Выручка по городам';
+  pieChartTitle.textContent = 'Доля выручки по городам';
+  barChartTitle.textContent = 'Сравнение выручки по годам';
+  document.getElementById('fileName').textContent='Загрузить CSV';
+  document.getElementById('csvFile').value='';
+  
+  if (pieChart) {
+    pieChart.destroy();
+    pieChart = null;
+  }
+  
+  if (barChart) {
+    barChart.destroy();
+    barChart = null;
+  }
+});
+</script>
+</body>
+</html>
